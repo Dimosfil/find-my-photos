@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "find-my-photos"
+version = "0.1.0"
+description = "Local desktop photo search over private photo indexes."
+requires-python = ">=3.11"
+dependencies = [
+  "numpy",
+  "Pillow",
+  "torch",
+  "transformers",
+]
+
+[project.scripts]
+find-my-photos = "find_my_photos.app:main"
+find-my-photos-index = "find_my_photos.index_photos:main"
+find-my-photos-build-image = "find_my_photos.build_image_vectors:main"
+find-my-photos-build-clip = "find_my_photos.build_clip_vectors:main"
+find-my-photos-export-year = "find_my_photos.export_year_metadata:main"
+find-my-photos-search-clip = "find_my_photos.search_clip:main"
+find-my-photos-smoke-clip = "find_my_photos.smoke_clip:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

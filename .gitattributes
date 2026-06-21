@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.sqlite binary
+*.sqlite3 binary
+*.db binary
+*.bin binary
+*.dll binary
+*.exe binary
+*.pyd binary
+*.lib binary
