@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import ctypes
+from functools import lru_cache
 from collections import deque
 import json
 import os
@@ -39,6 +41,8 @@ DEFAULT_THUMB_SIZE = (210, 150)
 ALL_YEARS_LABEL = "Все годы"
 FILTER_MODE_YEAR = "year"
 FILTER_MODE_CALENDAR = "calendar"
+SERVICE_THUMBNAIL_DIRS = {".thumb", "thumb", "thumbs", "thumbnail", "thumbnails"}
+SERVICE_THUMBNAIL_SUFFIXES = (".jpg.jpg", ".jpeg.jpg", ".png.jpg", ".gif.jpg")
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,56 @@ def has_cyrillic(text: str) -> bool:
 
 def normalize_query_text(query: str) -> str:
     return " ".join(query.strip().split())
+
+
+def is_service_thumbnail_path(path: str) -> bool:
+    normalized = path.replace("\\", "/").casefold()
+    parts = [part for part in normalized.split("/") if part]
+    if any(part in SERVICE_THUMBNAIL_DIRS for part in parts):
+        return True
+    return normalized.endswith(SERVICE_THUMBNAIL_SUFFIXES)
+
+
+@lru_cache(maxsize=26)
+def mapped_drive_unc(drive: str) -> str:
+    if os.name != "nt":
+        return ""
+    buffer_size = ctypes.c_ulong(1024)
+    buffer = ctypes.create_unicode_buffer(buffer_size.value)
+    result = ctypes.windll.mpr.WNetGetConnectionW(  # type: ignore[attr-defined]
+        drive,
+        buffer,
+        ctypes.byref(buffer_size),
+    )
+    if result != 0:
+        return ""
+    return buffer.value.rstrip("\\")
+
+
+def mapped_drive_path(path: str) -> str:
+    if os.name != "nt" or not path.startswith("\\\\"):
+        return path
+    normalized = path.replace("/", "\\")
+    normalized_case = normalized.casefold()
+    for code in range(ord("A"), ord("Z") + 1):
+        drive = f"{chr(code)}:"
+        unc = mapped_drive_unc(drive)
+        if not unc:
+            continue
+        unc_case = unc.casefold()
+        if normalized_case == unc_case or normalized_case.startswith(unc_case + "\\"):
+            return drive + normalized[len(unc) :]
+    return path
+
+
+def display_path(path: str, max_length: int = 52) -> str:
+    friendly = mapped_drive_path(path)
+    text = friendly.replace("\\", "/")
+    if len(text) <= max_length:
+        return text
+    if len(text) >= 2 and text[1] == ":":
+        return text[:3] + "..." + text[-(max_length - 6) :]
+    return "..." + text[-(max_length - 3) :]
 
 
 def resolve_codex_command() -> str:
@@ -446,6 +500,7 @@ class ClipSearchEngine:
         self.model: CLIPModel | None = None
         self.processor: CLIPProcessor | None = None
         self._records_loaded = False
+        self.filtered_thumbnail_count = 0
         self.prompt_translator = CodexAppServerPromptTranslator(PROJECT_ROOT)
         self.last_prompt_translation_error = ""
 
@@ -504,6 +559,7 @@ class ClipSearchEngine:
         if self._records_loaded:
             return
         records: list[PhotoRecord] = []
+        filtered_thumbnail_count = 0
         for db_path in sorted(self.base_dir.glob("photo_clip_*.sqlite")):
             fallback_year = int(db_path.stem.rsplit("_", 1)[-1])
             conn = sqlite3.connect(db_path)
@@ -519,20 +575,28 @@ class ClipSearchEngine:
             finally:
                 conn.close()
             for row in rows:
+                relative_path = str(row["relative_path"] or "")
+                absolute_path = str(row["absolute_path"] or "")
+                if is_service_thumbnail_path(relative_path) or is_service_thumbnail_path(
+                    absolute_path
+                ):
+                    filtered_thumbnail_count += 1
+                    continue
                 records.append(
                     PhotoRecord(
                         entry_id=int(row["entry_id"]),
                         year=int(row["year"] or fallback_year),
                         best_date=str(row["best_date"] or ""),
                         best_date_value=parse_record_date(str(row["best_date"] or "")),
-                        relative_path=str(row["relative_path"] or ""),
-                        absolute_path=str(row["absolute_path"] or ""),
+                        relative_path=relative_path,
+                        absolute_path=absolute_path,
                         name=str(row["name"] or ""),
                         size_bytes=row["size_bytes"],
                         vector=np.frombuffer(row["vector"], dtype=np.float32),
                     )
                 )
         self.records = records
+        self.filtered_thumbnail_count = filtered_thumbnail_count
         self._records_loaded = True
 
     def load_model(self) -> None:
@@ -571,22 +635,41 @@ class ClipSearchEngine:
         date_from: date | None,
         date_to: date | None,
         exclude_terms: list[str],
+        progress: Callable[[str], None] | None = None,
     ) -> tuple[list[str], list[SearchResult], int]:
+        def report(message: str) -> None:
+            if progress is not None:
+                progress(message)
+
         self.last_prompt_translation_error = ""
+        report("1/6 Запрос принят: проверяю язык и готовлю CLIP prompts")
         try:
+            if has_cyrillic(query):
+                report("2/6 LLM переводит русский запрос в короткие English CLIP prompts")
+            else:
+                report("2/6 LLM не нужен: запрос уже можно отдать в CLIP")
             prompts = expand_query(query, self.prompt_translator)
         except Exception as exc:
             self.last_prompt_translation_error = f"{type(exc).__name__}: {exc}"
             prompts = [normalize_query_text(query)]
+            report("2/6 Перевод не сработал: ищу по исходному запросу")
+        else:
+            report(f"2/6 CLIP prompts готовы: {' | '.join(prompts)}")
         if not prompts:
+            report("Остановлено: пустой запрос")
             return [], [], 0
 
+        report("3/6 Загружаю SQLite CLIP-индексы фотографий")
         self.load_records()
+        report(f"3/6 Загружено векторов фотографий: {len(self.records)}")
+        report("4/6 CLIP считает text vector для запроса")
         query_vector = self.text_vector(prompts)
+        report(f"4/6 Text vector готов: {query_vector.shape[0]} измерений")
         excludes = [term.casefold() for term in exclude_terms if term.strip()]
         scored: list[SearchResult] = []
         searched = 0
 
+        report("5/6 Сравниваю query vector с image vectors и применяю фильтры")
         for record in self.records:
             if date_from is not None and (
                 record.best_date_value is None or record.best_date_value < date_from
@@ -603,7 +686,10 @@ class ClipSearchEngine:
             score = float(record.vector @ query_vector)
             scored.append(SearchResult(score=score, record=record))
 
+        report(f"5/6 Сравнение завершено: проверено {searched} кандидатов")
+        report(f"6/6 Сортирую результаты и беру top {top}")
         scored.sort(key=lambda item: item.score, reverse=True)
+        report(f"Готово: найдено {min(len(scored), top)} из {searched}")
         return prompts, scored[:top], searched
 
 
@@ -746,6 +832,7 @@ class PhotoSearchApp(ttk.Frame):
         self.filter_mode_var = tk.StringVar(value=FILTER_MODE_YEAR)
         self.year_var = tk.StringVar(value=ALL_YEARS_LABEL)
         self.translated_prompt_var = tk.StringVar(value="Перевод: -")
+        self.pipeline_var = tk.StringVar(value="Пайплайн: готов")
         if self.available_years:
             default_from = date(min(self.available_years), 1, 1)
             default_to = date(max(self.available_years), 12, 31)
@@ -762,7 +849,7 @@ class PhotoSearchApp(ttk.Frame):
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(3, weight=1)
+        self.rowconfigure(4, weight=1)
 
         self._build_controls()
         self._build_results()
@@ -855,12 +942,13 @@ class PhotoSearchApp(ttk.Frame):
         )
         self.update_filter_controls()
 
+        ttk.Label(self, textvariable=self.pipeline_var).grid(row=2, column=0, sticky="w", pady=(0, 2))
         self.status_var = tk.StringVar(value="Готово")
-        ttk.Label(self, textvariable=self.status_var).grid(row=2, column=0, sticky="w", pady=(0, 6))
+        ttk.Label(self, textvariable=self.status_var).grid(row=3, column=0, sticky="w", pady=(0, 6))
 
     def _build_results(self) -> None:
         outer = ttk.Frame(self)
-        outer.grid(row=3, column=0, sticky="nsew")
+        outer.grid(row=4, column=0, sticky="nsew")
         outer.columnconfigure(0, weight=1)
         outer.rowconfigure(0, weight=1)
 
@@ -946,6 +1034,7 @@ class PhotoSearchApp(ttk.Frame):
         self.search_button.configure(state="disabled")
         self.status_var.set("Загружаю CLIP/индексы и ищу...")
         self.translated_prompt_var.set("Перевод: ...")
+        self.pipeline_var.set("Пайплайн: 1/6 Запрос принят")
         self.clear_results()
         thread = threading.Thread(
             target=self._search_worker,
@@ -977,6 +1066,9 @@ class PhotoSearchApp(ttk.Frame):
                 date_from,
                 date_to,
                 excludes,
+                progress=lambda message: self.result_queue.put(
+                    ("pipeline", (generation, message))
+                ),
             )
             self.result_queue.put(("results", (generation, prompts, results, searched)))
         except Exception as exc:
@@ -995,8 +1087,13 @@ class PhotoSearchApp(ttk.Frame):
                 self.after(100, self._poll_queue)
                 return
             self.search_button.configure(state="normal")
+            self.pipeline_var.set("Пайплайн: ошибка")
             self.status_var.set("Ошибка")
             messagebox.showerror("MyPhotos", str(exc))
+        elif kind == "pipeline":
+            generation, message = payload
+            if generation == self.search_generation:
+                self.pipeline_var.set(f"Пайплайн: {message}")
         elif kind == "results":
             generation, prompts, results, searched = payload
             if generation != self.search_generation:
@@ -1028,6 +1125,8 @@ class PhotoSearchApp(ttk.Frame):
     ) -> None:
         self.clear_results()
         status = f"Найдено кандидатов: {len(results)} из {searched}. CLIP prompts: {' | '.join(prompts)}"
+        if self.engine.filtered_thumbnail_count:
+            status += f". Скрыто служебных превью: {self.engine.filtered_thumbnail_count}"
         if self.engine.last_prompt_translation_error:
             status += f". Перевод через Codex app-server не сработал: {self.engine.last_prompt_translation_error}"
         self.status_var.set(status)
@@ -1056,9 +1155,7 @@ class PhotoSearchApp(ttk.Frame):
             row=1, column=0, sticky="w", pady=(6, 0)
         )
         ttk.Label(card, text=record.best_date).grid(row=2, column=0, sticky="w")
-        path_text = record.relative_path.replace("\\", "/")
-        if len(path_text) > 52:
-            path_text = "..." + path_text[-49:]
+        path_text = display_path(record.absolute_path)
         ttk.Label(card, text=path_text, wraplength=DEFAULT_THUMB_SIZE[0]).grid(
             row=3, column=0, sticky="w"
         )
@@ -1110,7 +1207,7 @@ class PhotoSearchApp(ttk.Frame):
         if self.context_result is None:
             return
         self.root.clipboard_clear()
-        self.root.clipboard_append(self.context_result.record.absolute_path)
+        self.root.clipboard_append(mapped_drive_path(self.context_result.record.absolute_path))
         self.status_var.set("Путь скопирован")
 
     def close(self) -> None:

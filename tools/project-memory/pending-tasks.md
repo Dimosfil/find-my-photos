@@ -14,6 +14,18 @@ generated outputs, secrets, credentials, or private production data.
 
 ## Tasks
 
+### Photo Search Pipeline Progress UI
+
+Goal: show the current LLM/CLIP/index/scoring pipeline step inside the desktop
+photo search UI while a search is running.
+
+Planned changes:
+
+- [x] Add a compact pipeline status line to the Tkinter UI.
+- [x] Emit pipeline progress from the search engine without touching Tk from
+  the worker thread.
+- [x] Verify the app compiles after the UI/search signature change.
+
 ### Productize Photo Search App For Git
 
 Goal: move the photo-search application out of `tools/` and into a normal
@@ -222,22 +234,30 @@ Verification:
 - [x] Confirm a smoke search returns results.
 - [x] Confirm thumbnail loading works for at least one result.
 
-### TODO Task Name
+### Thumbnail Noise Filter
 
-Goal: TODO
+Goal: hide generated thumbnail artifacts from CLIP search results across all
+existing yearly indexes without requiring an immediate CLIP DB rebuild.
 
 Planned changes:
 
-- [ ] TODO
+- [x] Add a runtime filter for service thumbnail paths.
+- [x] Keep original SQLite records unchanged.
+- [x] Document that full index cleanup still requires rebuilding affected
+  metadata and CLIP databases.
 
 Execution order:
 
-- [ ] TODO
+- [x] Implement the UI/runtime record filter.
+- [x] Run syntax and smoke checks.
+- [x] Restart the desktop UI.
 
 Risks or dependencies:
 
-- [ ] TODO
+- [x] Heuristics must avoid hiding normal user folders that merely contain a
+  similar word.
 
 Verification:
 
-- [ ] TODO
+- [x] Confirm `.thumb` records no longer load into search memory.
+- [x] Confirm smoke search still returns results.

@@ -164,4 +164,19 @@ hard-coded Russian phrase map. Translated prompts are cached in the running
 process by original query text; if app-server translation fails, the search falls
 back to the original query and reports the translation error in the status line.
 The top query area shows the exact translated prompt list that was used for the
-current search so the user can see what wording was sent into scoring.
+current search. The UI also shows a compact live pipeline status line while searching:
+query accepted, LLM translation decision/result, SQLite CLIP-index loading,
+CLIP text-vector creation, image-vector scoring/filtering, and final sorting.
+
+When a source photo path is a UNC path and Windows has a mapped drive for the
+same network share, result cards and copied paths use the mapped-drive form for
+readability. The SQLite records keep the original absolute source path, and
+open/reveal actions continue to use the stored path.
+
+The UI filters generated thumbnail artifacts at record-load time across all
+existing `photo_clip_*.sqlite` databases. Paths with service thumbnail
+directories such as `.thumb`, `thumb`, `thumbs`, `thumbnail`, or `thumbnails`,
+and generated preview filenames such as `*.jpg.jpg`, are hidden from search
+ranking and result counts without mutating SQLite. This is the fast runtime fix;
+full cleanup still requires rebuilding affected metadata and CLIP databases
+with the same exclusion rule during indexing.
