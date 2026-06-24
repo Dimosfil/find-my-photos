@@ -11,6 +11,7 @@ var/photo-index/
 tools/photo-index/
 tools/summary/*.tmp
 tools/deploy/ftp.local.json
+tools/deploy/prod.local.json
 __pycache__/
 *.pyc
 *.log

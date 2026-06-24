@@ -46,6 +46,14 @@
   work, update the relevant project-memory specification in the same scoped
   change. Write it so another agent could rebuild the behavior on a different
   language, framework, or platform. A handoff summary is not a substitute.
+- Keep `README.md`, `docs/`, and runbooks as the project documentation layer
+  for overview, visible functionality, stack, commands, operations, examples,
+  and troubleshooting. Keep `tools/project-memory/` as the
+  implementation-driving memory layer for algorithms, business rules,
+  workflows, state machines, invariants, architecture contracts, integration
+  contracts, and verification. Update the documentation layer for user-facing
+  functionality changes, and update project memory for behavior, state,
+  integration, or architecture changes.
 
 ## Architecture And Code Quality
 
@@ -60,6 +68,14 @@
   clear names, focused functions/classes, and established framework patterns.
 - Apply DRY to repeated knowledge and behavior, but avoid premature
   abstractions before duplication has a clear shared meaning.
+- Finish meaningful implementation, refactor, migration, and configuration
+  cleanup batches as one coherent reviewable change set tied to one goal. Check
+  every touched layer that can carry the same default, policy, workflow,
+  contract, state, or interpretation rule; prefer one authoritative source, and
+  document the sync or generation path when duplication is intentional. Inspect
+  changed files before finishing, remove or explain unrelated edits and
+  generated noise, run relevant checks, and treat `git diff --check` as a
+  whitespace/error check rather than a replacement for tests.
 
 ## Product Boundaries
 
@@ -75,6 +91,13 @@
   user is debugging them.
 - When explaining, documenting, or adding a shared GI rule, keep the explanation
   project-agnostic. Use neutral terms and mark examples as illustrative.
+- When deriving a reusable rule from a concrete request, bug, screenshot, demo,
+  or implementation detail, first name the portable principle. Treat the
+  concrete case as evidence, do not promote incidental entities, object types,
+  years, filenames, local paths, data partitions, model names, UI labels, query
+  text, selected runs, or workflow examples into shared defaults, and put
+  changeable selections behind configuration, manifests, contracts, adapters,
+  task payloads, user-selected state, or project-local memory.
 
 ## Query And Prompt Boundaries
 

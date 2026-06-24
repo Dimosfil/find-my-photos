@@ -18,6 +18,13 @@ Use it for verified findings that should survive chat resets:
 
 Do not store secrets or credentials here.
 
+Do not store raw work results, generated product outputs, screenshots, photos,
+crawled/downloaded files, large logs, model outputs, build artifacts, export
+bundles, or run datasets here. Store raw artifacts in a project-local
+artifact/evidence/output/data/docs-asset location chosen by the project, and
+keep only compact manifests, summaries, checksums, or links in project memory
+when needed to explain a decision, contract, failure, or verification result.
+
 ## Summary Versus Project Memory
 
 `tools/summary/` is compact handoff state for the current or recent chat.

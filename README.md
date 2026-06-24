@@ -6,6 +6,15 @@ The app builds local SQLite metadata and vector indexes, then searches photos
 with a Tkinter UI backed by a local CLIP model. It does not move, edit, rename,
 delete, or create files in the source photo folder.
 
+## Audience And Workflows
+
+The project is for a local user searching a private photo archive without
+changing the original files. Common workflows are: build the metadata catalog,
+export or build per-year indexes, build CLIP vectors, search from the desktop
+UI, and run a non-GUI smoke search. Russian search queries can be translated
+into short English CLIP prompts before local vector search; see
+`docs/SEARCH_PIPELINE.md`.
+
 ## Layout
 
 - `src/find_my_photos/`: application package and command modules.
